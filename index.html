@@ -538,7 +538,6 @@ function norm(s){
   return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").trim();
 }
 function hashStr(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))>>>0}return h}
-function dateKey(d){return d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate()}
 function addDays(d,n){var x=new Date(d);x.setDate(x.getDate()+n);return x}
 var DOW=["Chủ nhật","Thứ hai","Thứ ba","Thứ tư","Thứ năm","Thứ sáu","Thứ bảy"];
 
@@ -558,15 +557,39 @@ function poolFor(slot){
   if(slot==="man" && state.mainGroup) return DISHES.filter(function(d){return d.type==="man"&&d.group===state.mainGroup});
   return DISHES.filter(function(d){return d.type===slot});
 }
+/* Chọn món theo ngày bằng bước nhảy cố định trong danh sách món.
+   Bước nhảy nguyên tố cùng nhau với số món nên phải đi hết cả danh sách
+   mới quay lại món cũ: trong một tuần không ngày nào trùng món.
+   (Cách cũ băm chuỗi ngày với hệ số 31, mà sổ có đúng 31 món rau,
+   nên ngày nào cũng ra cùng một món rau.)
+   Hằng số neo giữ nguyên mâm ngày 16/12/2026 như trước khi sửa. */
+var ANCHOR_BASE={man:14,canh:21,rau:17};
+function dayNumber(date){
+  return Math.floor(Date.UTC(date.getFullYear(),date.getMonth(),date.getDate())/86400000);
+}
+function gcd(a,b){while(b){var t=a%b;a=b;b=t}return a}
+function strideFor(slot,n){
+  var start={man:37,canh:13,rau:11}[slot]||7;
+  for(var s=start;s<start+n;s++){
+    var v=s%n;
+    if(v>1&&gcd(v,n)===1)return v;
+  }
+  return 1;
+}
+function seededIndex(slot,date,n,seedKey){
+  var base=seedKey?hashStr(seedKey)%n:ANCHOR_BASE[slot];
+  return ((base+dayNumber(date)*strideFor(slot,n))%n+n)%n;
+}
 function pickDish(slot,date){
   if(state.overrides[slot]!=null) return DISHES[state.overrides[slot]];
   var pool=poolFor(slot);
-  var idx=(hashStr(dateKey(date)+slot+(state.mainGroup||""))+state.offsets[slot])%pool.length;
+  var seedKey=(slot==="man"&&state.mainGroup)?slot+state.mainGroup:"";
+  var idx=(seededIndex(slot,date,pool.length,seedKey)+state.offsets[slot])%pool.length;
   return pool[idx];
 }
 function seededPick(slot,date){
   var pool=DISHES.filter(function(d){return d.type===slot});
-  return pool[hashStr(dateKey(date)+slot)%pool.length];
+  return pool[seededIndex(slot,date,pool.length,"")];
 }
 function tagsOf(d){
   var t=[GROUPS[d.group].split(" ").slice(1).join(" "),"⏱ "+d.time+" phút"];
